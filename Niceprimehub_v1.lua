@@ -1,3 +1,4 @@
+
 -- =========================================================================
 -- 🔐 NicePrime hub V1 • Bảng Nhập Key 5D + Cộng Dồn Giờ + Liquid Glass UI
 -- =========================================================================
@@ -10,11 +11,12 @@ local TweenService = game:GetService("TweenService")
 local Stats = game:GetService("Stats")
 
 local HUB_BRAND_NAME = "NicePrime hub V1"
-local KEY_DURATION_SECONDS = 12 * 60 * 60 -- 12 giờ mặc định
+local KEY_12H_DURATION_SECONDS = 12 * 60 * 60 -- 12 giờ cho Niceprimehub-<số>-<chữ>
+local KEY_24H_DURATION_SECONDS = 24 * 60 * 60 -- 24 giờ cho NicePrime-Premium-<chữ>
 local ADMIN_FREE_KEY_DURATION = 1 * 60 * 60 -- 1 giờ khi nhập Admincode
 local LIMITED_CODE_DURATION = 30 * 60 * 60 -- 30 giờ khi nhập Limitedcodeadmin
 local LIMITED_CODE_MAX_USERS = 5 -- Giới hạn 5 người
-local GET_KEY_URL = "https://niceprime085.github.io/key_script/"
+local GET_KEY_URL = "https://niceprime085.github.io/key_script/" -- <-- Dán Link Get Key mới của bro vào đây
 local ADMIN_CODE_SECRET = "Admincode"
 local LIMITED_ADMIN_CODE = "Limitedcodeadmin"
 
@@ -265,21 +267,30 @@ local function digestToken(raw)
 	return string.format("%08x%08x", h1, h2)
 end
 
-local function generateRandomNicePrimeKey()
+local function generateRandomLetters(len)
+	local letters = {}
+	local alphabet = "abcdefghijklmnopqrstuvwxyz"
+	for _ = 1, (len or 6) do
+		local idx = math.random(1, #alphabet)
+		table.insert(letters, string.sub(alphabet, idx, idx))
+	end
+	return table.concat(letters)
+end
+
+local function generateRandomNicePrime12hKey()
 	local digits = {}
 	for _ = 1, 6 do
 		table.insert(digits, tostring(math.random(0, 9)))
 	end
-	local letters = {}
-	local alphabet = "abcdefghijklmnopqrstuvwxyz"
-	for _ = 1, 6 do
-		local idx = math.random(1, #alphabet)
-		table.insert(letters, string.sub(alphabet, idx, idx))
-	end
-	return "Niceprimehub-" .. table.concat(digits) .. "-" .. table.concat(letters)
+	return "Niceprimehub-" .. table.concat(digits) .. "-" .. generateRandomLetters(6)
 end
 
-local SAMPLE_NICEPRIME_KEY = generateRandomNicePrimeKey()
+local function generateRandomNicePrime24hKey()
+	return "NicePrime-Premium-" .. generateRandomLetters(8)
+end
+
+local SAMPLE_NICEPRIME_12H_KEY = generateRandomNicePrime12hKey()
+local SAMPLE_NICEPRIME_24H_KEY = generateRandomNicePrime24hKey()
 
 local function isAdminFreeCode(input)
 	if type(input) ~= "string" then return false end
@@ -291,34 +302,46 @@ local function isLimitedAdminCode(input)
 	return string.gsub(input, "%s+", "") == LIMITED_ADMIN_CODE
 end
 
-local EXPECTED_KEY_PREFIX = "Niceprimehub-"
+local EXPECTED_12H_PREFIX = "Niceprimehub-"
+local EXPECTED_24H_PREFIX = "NicePrime-Premium-"
 
--- Hợp lệ khi theo định dạng: Niceprimehub-<số ngẫu nhiên>-<chữ ngẫu nhiên>
--- Ví dụ: Niceprimehub-482910-xkqpzm
+-- Trả về thời lượng (giây) nếu hợp lệ:
+-- 1) Niceprimehub-<số ngẫu nhiên>-<chữ ngẫu nhiên> -> 12h
+-- 2) NicePrime-Premium-<chữ ngẫu nhiên> -> 24h
+local function getKeyDurationSeconds(input)
+	if type(input) ~= "string" then
+		return nil
+	end
+	local cleaned = string.gsub(input, "%s+", "")
+	if #cleaned < 12 or #cleaned > 128 then
+		return nil
+	end
+
+	-- Kiểm tra định dạng 12h: Niceprimehub-<số>-<chữ>
+	if string.sub(cleaned, 1, #EXPECTED_12H_PREFIX) == EXPECTED_12H_PREFIX then
+		local rest12 = string.sub(cleaned, #EXPECTED_12H_PREFIX + 1)
+		local numPart, alphaPart = string.match(rest12, "^(%d+)%-([A-Za-z]+)$")
+		if numPart and alphaPart and #numPart >= 1 and #alphaPart >= 1 then
+			return KEY_12H_DURATION_SECONDS
+		end
+	end
+
+	-- Kiểm tra định dạng 24h: NicePrime-Premium-<chữ>
+	if string.sub(cleaned, 1, #EXPECTED_24H_PREFIX) == EXPECTED_24H_PREFIX then
+		local rest24 = string.sub(cleaned, #EXPECTED_24H_PREFIX + 1)
+		if string.match(rest24, "^[A-Za-z]+$") and #rest24 >= 1 then
+			return KEY_24H_DURATION_SECONDS
+		end
+	end
+
+	return nil
+end
+
 local function isValidKey(input)
 	if isAdminFreeCode(input) or isLimitedAdminCode(input) then
 		return true
 	end
-	if type(input) ~= "string" then
-		return false
-	end
-	local cleaned = string.gsub(input, "%s+", "")
-	if #cleaned < 15 or #cleaned > 128 then
-		return false
-	end
-
-	local actualPrefix = string.sub(cleaned, 1, #EXPECTED_KEY_PREFIX)
-	if string.lower(actualPrefix) ~= string.lower(EXPECTED_KEY_PREFIX) then
-		return false
-	end
-
-	local rest = string.sub(cleaned, #EXPECTED_KEY_PREFIX + 1)
-	local numPart, alphaPart = string.match(rest, "^(%d+)%-([A-Za-z]+)$")
-	if not numPart or not alphaPart or #numPart < 1 or #alphaPart < 1 then
-		return false
-	end
-
-	return true
+	return getKeyDurationSeconds(input) ~= nil
 end
 
 local function copyGetKeyLinkToClipboard()
@@ -356,11 +379,11 @@ local KeyText = {
 	expiry_expired = { vi = "Đã hết hạn", en = "Expired" },
 	sub_checking = { vi = "Đang kiểm tra trạng thái tài khoản...", en = "Checking account key status..." },
 	sub_saved = { vi = "Tài khoản đã được lưu mã khóa hợp lệ", en = "Account has a saved valid key" },
-	sub_enter = { vi = "Định dạng: Niceprimehub-<số>-<chữ> (VD: " .. SAMPLE_NICEPRIME_KEY .. ")", en = "Format: Niceprimehub-<num>-<letters> (Ex: " .. SAMPLE_NICEPRIME_KEY .. ")" },
+	sub_enter = { vi = "12h: Niceprimehub-<số>-<chữ> | 24h: NicePrime-Premium-<chữ>", en = "12h: Niceprimehub-<num>-<letters> | 24h: NicePrime-Premium-<letters>" },
 	sub_add_time = { vi = "Nhập mã key để cộng dồn thêm thời gian cho tài khoản này", en = "Enter a key code to stack more duration onto this account" },
 	sub_re_getkey = { vi = "Hết thời hạn mã khóa, vui lòng Lấy Key mới và nhập lại", en = "Key expired, please Get Key again and enter a new one" },
-	admin_hint = { vi = "Key mẫu: " .. SAMPLE_NICEPRIME_KEY .. " | Admincode (+1h) | Limitedcodeadmin (+30h)", en = "Sample: " .. SAMPLE_NICEPRIME_KEY .. " | Admincode (+1h) | Limitedcodeadmin (+30h)" },
-	placeholder = { vi = "Nhập Niceprimehub-<số>-<chữ> tại đây...", en = "Enter Niceprimehub-<number>-<letters>..." },
+	admin_hint = { vi = "12h: " .. SAMPLE_NICEPRIME_12H_KEY .. " | 24h: " .. SAMPLE_NICEPRIME_24H_KEY, en = "12h: " .. SAMPLE_NICEPRIME_12H_KEY .. " | 24h: " .. SAMPLE_NICEPRIME_24H_KEY },
+	placeholder = { vi = "Nhập Niceprimehub-<số>-<chữ> hoặc NicePrime-Premium-<chữ>...", en = "Enter Niceprimehub-<num>-<letters> or NicePrime-Premium-<letters>..." },
 	getkey_btn = { vi = "Lấy Key", en = "Get Key" },
 	verify_btn = { vi = "Xác Nhận Key", en = "Verify Key" },
 	add_verify_btn = { vi = "Cộng Thêm Giờ", en = "Add Duration" },
@@ -368,12 +391,14 @@ local KeyText = {
 	getkey_copied = { vi = "Đã sao chép liên kết Lấy Key! Dán vào trình duyệt để lấy mã.", en = "Get Key link copied! Paste in browser to get your key." },
 	getkey_fallback = { vi = "Liên kết Lấy Key: " .. GET_KEY_URL, en = "Get Key Link: " .. GET_KEY_URL },
 	valid_msg = { vi = "Xác thực thành công • Đang mở NicePrime hub V1...", en = "Verified • Opening NicePrime hub V1..." },
+	valid_12h_msg = { vi = "Xác thực Key 12h thành công • Đang mở NicePrime hub V1...", en = "Verified 12h Key • Opening NicePrime hub V1..." },
+	valid_24h_msg = { vi = "Xác thực Key Premium 24h thành công • Đang mở NicePrime hub V1...", en = "Verified 24h Premium Key • Opening NicePrime hub V1..." },
 	added_msg = { vi = "Đã cộng thêm thời gian key thành công!", en = "Added extra key duration successfully!" },
 	admin_free_msg = { vi = "Đã kích hoạt & cộng +1 giờ Free Key!", en = "Activated & added +1h Free Key!" },
 	limited_success_msg = { vi = "Đã kích hoạt Limitedcodeadmin (+30 giờ) thành công!", en = "Activated Limitedcodeadmin (+30h) successfully!" },
 	limited_used_acc = { vi = "Tài khoản này đã sử dụng Limitedcodeadmin rồi (mỗi acc 1 lần).", en = "This account already used Limitedcodeadmin (1x per account)." },
 	limited_full_msg = { vi = "Limitedcodeadmin đã đủ giới hạn 5 người sử dụng!", en = "Limitedcodeadmin reached the 5-user limit!" },
-	invalid_msg = { vi = "Sai định dạng! Dùng Niceprimehub-<số>-<chữ> (VD: " .. SAMPLE_NICEPRIME_KEY .. ").", en = "Invalid format! Use Niceprimehub-<num>-<letters> (Ex: " .. SAMPLE_NICEPRIME_KEY .. ")." },
+	invalid_msg = { vi = "Sai định dạng! Dùng Niceprimehub-<số>-<chữ> (12h) hoặc NicePrime-Premium-<chữ> (24h).", en = "Invalid format! Use Niceprimehub-<num>-<letters> (12h) or NicePrime-Premium-<letters> (24h)." },
 	expired_alert = { vi = "Đã hết thời gian key. Vui lòng Lấy Key mới!", en = "Key duration ended. Please Get Key again!" },
 }
 
@@ -483,7 +508,7 @@ local function clearSavedKey()
 end
 
 local function saveKeyForAccount(keyText, customDuration, currentRecord)
-	local duration = customDuration or KEY_DURATION_SECONDS
+	local duration = customDuration or KEY_12H_DURATION_SECONDS
 	local now = os.time()
 	local baseTime = now
 	if currentRecord and tonumber(currentRecord.expiresAt) and tonumber(currentRecord.expiresAt) > now then
@@ -1250,7 +1275,7 @@ local function runNicePrimeOnce(activeKeyRecord)
 		TopLine.BackgroundTransparency = 0.68
 		TopLine.BorderSizePixel = 0
 		TopLine.ZIndex = 6
-		TopLine.Parent = TopBar
+		TopBar.Parent = TopBar
 
 		local TitleLabel = Instance.new("TextLabel")
 		TitleLabel.Size = UDim2.new(0, 182, 1, 0)
@@ -4768,13 +4793,18 @@ create5DKeySystem = function(savedRecord, isReGetKeyPrompt, isAddDurationMode)
 			updateExpiryText()
 			inputStroke.Color = Color3.fromRGB(0, 235, 155)
 			closeKeyModalAndEnter(isAddDurationMode and T("added_msg") or T("admin_free_msg"))
-		elseif isValidKey(entered) then
-			currentActiveRecord = saveKeyForAccount(entered, KEY_DURATION_SECONDS, currentActiveRecord)
-			updateExpiryText()
-			inputStroke.Color = Color3.fromRGB(0, 235, 155)
-			closeKeyModalAndEnter(isAddDurationMode and T("added_msg") or T("valid_msg"))
 		else
-			shakeInvalid("invalid_msg")
+			local durationSec = getKeyDurationSeconds(entered)
+			if durationSec then
+				currentActiveRecord = saveKeyForAccount(entered, durationSec, currentActiveRecord)
+				updateExpiryText()
+				inputStroke.Color = Color3.fromRGB(0, 235, 155)
+				local msgKey = isAddDurationMode and "added_msg"
+					or ((durationSec == KEY_24H_DURATION_SECONDS) and "valid_24h_msg" or "valid_12h_msg")
+				closeKeyModalAndEnter(T(msgKey))
+			else
+				shakeInvalid("invalid_msg")
+			end
 		end
 	end
 
